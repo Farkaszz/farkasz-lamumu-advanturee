@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lamumu — Heidi Hills</title>
+  <style>
+    html,body{height:100%;margin:0;background:#aee3ff;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    #wrap{display:grid;place-items:center;min-height:100%}
+    canvas{width:min(100vw,1200px);height:calc(min(100vw,1200px)*9/16);image-rendering:pixelated;background:#9dd9ff}
+    .hud{
+      position:absolute; left:12px; top:12px;
+      background:rgba(255,255,255,.85); border:2px solid rgba(0,0,0,.08);
+      border-radius:12px; padding:8px 12px; font-size:14px; line-height:1.3;
+      box-shadow:0 6px 12px rgba(0,0,0,.08); backdrop-filter: blur(6px);
+    }
+    #title{
+      position:absolute; right:12px; top:12px; font-weight:700;
+      background:rgba(255,255,255,.85); border:2px solid rgba(0,0,0,.08);
+      border-radius:12px; padding:8px 12px; font-size:14px;
+      box-shadow:0 6px 12px rgba(0,0,0,.08); backdrop-filter: blur(6px);
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap" style="position:relative">
+    <div class="hud" id="help">← → hareket • Space zıpla<br>Hedefe ulaş, düşersen seviye yeniden başlar.</div>
+    <div id="title">Lamumu — Heidi Hills</div>
+    <canvas id="game" width="960" height="540" aria-label="Lamumu game"></canvas>
+  </div>
+
+  <script>
+  // ===== Lamumu — Heidi Hills =====
+  // Spec: Mario-like, small cow mascot, Space=jump, arrows=move,
+  // jump plays "moo", alpine/Heidi-like background music,
+  // if fall -> restart same level, HUD in top-left, easy early levels, later harder.
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // Assets
+  const cow = new Image();
+  cow.src = 'assets/maskot.png'; // optional; placeholder drawn if missing
+
+  // Physics
+  const TILE=40, GRAVITY=2300, MOVE=260, JUMP=740;
+
+  // Colors (alpine)
+  const C = { sky:'#9dd9ff', hill1:'#d8f1ff', hill2:'#bfe8ff', ground:'#9b6a45', top:'#7d5234', flag:'#48e17a' };
+
+  // Levels (increasing difficulty): 0 = empty, 1 = solid, 2 = flag
+  const LEVELS = [
+    { name:'Kır Yolculuğu (kolay)', map:[
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "11111111111111110000000000000000000000000000000000000000",
+      "10000000000000010000000000000000000000000000000000000000",
+      "10000000000000011111000000000000000000000000000000000000",
+      "10000000000000000001000000000000000000000000000000000000",
+      "10000000000000000001000000000000000000000000000000000000",
+      "11111111111111111111111111111111111111111111111111111222",
+    ]},
+    { name:'Alp Patikası (orta)', map:[
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "11111000000000000000000000000000111110000000000000000000",
+      "10001111111000000000000000000000100011111110000000000000",
+      "10000000001111000000000000000000100000000011110000000000",
+      "10000000000000111110000000000000100000000000011111000000",
+      "10000000000000000001111100000000100000000000000000111110",
+      "10000000000000000000000011111111100000000000000000000001",
+      "11111111111111111111111111111111111111111111111111111222",
+    ]},
+    { name:'Dağ Geçidi (zor)', map:[
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000000000000000000000000000000000",
+      "00000000000000000000000000111110000000000000000000000000",
+      "00000000000000000000000000100010000000000000000000000000",
+      "00000000000000001111111110100011111111111100000000000000",
+      "00000000000011111000000000100000000000000111111000000000",
+      "00000000111100000000000000100000000000000000001111100000",
+      "00001111100000000000000000100000000000000000000000011110",
+      "11111000000000000000000000100000000000000000000000000001",
+      "10000000000000000000000000100000000000000000000000000001",
+      "11111111111111111111111111111111111111111111111111111222",
+    ]},
+  ];
+
+  let levelIndex=0, level=LEVELS[0];
+  let player = {x:2*TILE, y:0, w:28, h:32, vx:0, vy:0, onGround:false, facing:1};
+  let camera = {x:0,y:0};
+
+  // Audio: "moo" & simple alpine (Heidi-like) melody using WebAudio
+  const AC = new (window.AudioContext||window.webkitAudioContext)();
+  const master = AC.createGain(); master.gain.value = 0.14; master.connect(AC.destination);
+
+  function moo(){
+    const o=AC.createOscillator(); const g=AC.createGain();
+    o.type='square'; o.frequency.setValueAtTime(140, AC.currentTime);
+    o.frequency.exponentialRampToValueAtTime(95, AC.currentTime+0.25);
+    g.gain.setValueAtTime(0.001, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.15, AC.currentTime+0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime+0.35);
+    o.connect(g).connect(master); o.start(); o.stop(AC.currentTime+0.36);
+  }
+
+  let musicTimer=null, musicOn=true, musicStarted=false;
+  function startMusic(){
+    if(musicTimer||!musicOn) return;
+    // I - V - vi - IV style alpine-ish arpeggios in C major
+    const base=261.63; // C4
+    musicTimer = setInterval(()=>{
+      const t0 = AC.currentTime;
+      const chords = [[0,4,7],[7,11,14],[9,12,16],[5,9,12]]; // C, G, Am, F
+      chords.forEach((ch,i)=>{
+        const t = t0 + i*0.8;
+        ch.forEach((st,j)=>{
+          const o=AC.createOscillator(), g=AC.createGain();
+          o.type = j===0?'triangle':'square';
+          o.frequency.value = base*Math.pow(2,st/12);
+          g.gain.value = j===0?0.06:0.03;
+          o.connect(g).connect(master);
+          o.start(t);
+          o.stop(t+0.75);
+        });
+        // little flute-like lead
+        const lead=AC.createOscillator(), lg=AC.createGain();
+        lead.type='sine'; lead.frequency.value= base*Math.pow(2,(ch[0]+12)/12);
+        lg.gain.value=0.025; lead.connect(lg).connect(master);
+        lead.start(t+0.1); lead.stop(t+0.7);
+      });
+    }, 3200);
+    musicStarted=true;
+  }
+  function stopMusic(){ if(musicTimer){ clearInterval(musicTimer); musicTimer=null; } }
+  window.addEventListener('click', ()=>{ if(AC.state==='suspended') AC.resume(); if(!musicStarted) startMusic(); }, {once:true});
+
+  // Input
+  const keys = new Set();
+  addEventListener('keydown', e=>{
+    keys.add(e.code);
+    if(['ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  });
+  addEventListener('keyup', e=> keys.delete(e.code));
+
+  // Tile helpers
+  function tile(px,py){
+    const tx=Math.floor(px/TILE), ty=Math.floor(py/TILE);
+    if(ty<0||ty>=level.map.length||tx<0||tx>=level.map[0].length) return '0';
+    return level.map[ty][tx];
+  }
+  const isSolid = t => t==='1';
+  const isFlag  = t => t==='2';
+
+  function resetLevel(){
+    player = {x:2*TILE, y:0, w:28, h:32, vx:0, vy:0, onGround:false, facing:1};
+  }
+
+  // Loop
+  let last=0;
+  requestAnimationFrame(frame);
+  function frame(ts){
+    const now=ts/1000, dt=last?Math.min(0.033, Math.max(0, now-last)):0; last=now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+
+  function update(dt){
+    // input
+    let mv=0; if(keys.has('ArrowLeft')) mv-=1; if(keys.has('ArrowRight')) mv+=1;
+    player.vx = mv*MOVE; if(mv) player.facing=mv;
+    if(keys.has('Space') && player.onGround){ player.vy=-JUMP; player.onGround=false; moo(); }
+
+    // gravity
+    player.vy += GRAVITY*dt;
+
+    // integrate
+    let nx=player.x + player.vx*dt;
+    let ny=player.y + player.vy*dt;
+
+    // horizontal collisions
+    const dirX=Math.sign(player.vx);
+    if(dirX!==0){
+      const aheadX=dirX>0?nx+player.w:nx;
+      const top=Math.floor(player.y/TILE), bot=Math.floor((player.y+player.h-1)/TILE);
+      for(let ty=top; ty<=bot; ty++){
+        const t = tile(aheadX, ty*TILE+1);
+        if(isSolid(t)){
+          nx = dirX>0 ? Math.floor(aheadX/TILE)*TILE - player.w - .01 : Math.ceil(aheadX/TILE)*TILE + .01;
+          player.vx=0; break;
+        }
+      }
+    }
+
+    // vertical collisions
+    const dirY=Math.sign(player.vy); player.onGround=false;
+    if(dirY!==0){
+      const aheadY=dirY>0?ny+player.h:ny;
+      const left=Math.floor(nx/TILE), right=Math.floor((nx+player.w-1)/TILE);
+      for(let tx=left; tx<=right; tx++){
+        const t = tile(tx*TILE+1, aheadY);
+        if(isSolid(t)){
+          ny = dirY>0 ? Math.floor(aheadY/TILE)*TILE - player.h - .01 : Math.ceil(aheadY/TILE)*TILE + .01;
+          player.vy=0; if(dirY>0) player.onGround=true; break;
+        }
+        if(isFlag(t)){ // reach flag -> next level
+          levelIndex = (levelIndex+1)%LEVELS.length;
+          level = LEVELS[levelIndex];
+          resetLevel();
+          return;
+        }
+      }
+    }
+
+    player.x=nx; player.y=ny;
+
+    // fall -> restart
+    if(player.y > level.map.length*TILE + 300){ resetLevel(); }
+
+    // camera
+    camera.x = Math.max(0, Math.min(player.x - canvas.width/2 + player.w/2, level.map[0].length*TILE - canvas.width));
+    camera.y = 0;
+  }
+
+  function draw(){
+    // sky
+    ctx.fillStyle = C.sky; ctx.fillRect(0,0,canvas.width,canvas.height);
+    drawHills();
+
+    ctx.save(); ctx.translate(-camera.x, -camera.y);
+
+    // tiles
+    for(let y=0;y<level.map.length;y++){
+      for(let x=0;x<level.map[0].length;x++){
+        const t = level.map[y][x]; if(t==='0') continue;
+        const px = x*TILE, py = y*TILE;
+        if(t==='1'){
+          ctx.fillStyle=C.ground; ctx.fillRect(px,py,TILE,TILE);
+          ctx.fillStyle=C.top; ctx.fillRect(px,py+TILE-10,TILE,10);
+          ctx.fillRect(px,py+TILE-26,TILE,6);
+        } else if(t==='2'){
+          // flag
+          ctx.fillStyle='#2b2b2b'; ctx.fillRect(px+16, 0, 4, canvas.height);
+          ctx.fillStyle=C.flag; ctx.beginPath(); ctx.moveTo(px+20,py+30); ctx.lineTo(px+56,py+46); ctx.lineTo(px+20,py+62); ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+
+    // cow
+    drawCow(player.x, player.y, player.facing);
+
+    ctx.restore();
+
+    // level name
+    ctx.font='700 16px system-ui, sans-serif';
+    ctx.fillStyle='rgba(0,0,0,.25)'; ctx.fillText(level.name, 18, canvas.height-18);
+    ctx.fillStyle='#fff'; ctx.fillText(level.name, 16, canvas.height-20);
+  }
+
+  function drawHills(){
+    const w=canvas.width, h=canvas.height;
+    // distant hills
+    ctx.fillStyle=C.hill1; ctx.beginPath(); ctx.moveTo(0,h*0.75);
+    for(let x=0;x<=w;x+=60){ const y=h*0.75-18*(Math.sin((x+camera.x*0.15)/130)+1); ctx.lineTo(x,y); }
+    ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill();
+    // closer hills
+    ctx.fillStyle=C.hill2; ctx.beginPath(); ctx.moveTo(0,h*0.84);
+    for(let x=0;x<=w;x+=80){ const y=h*0.84-24*(Math.sin((x+camera.x*0.25)/150)+1); ctx.lineTo(x,y); }
+    ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill();
+  }
+
+  function drawCow(px,py,dir){
+    const w=30,h=34;
+    if(!cow.complete || cow.naturalWidth===0){
+      ctx.save(); if(dir<0){ ctx.scale(-1,1); px=-px-w; }
+      ctx.fillStyle='#fff8ec'; ctx.fillRect(px-2, py-2, w, h-4);
+      ctx.fillStyle='#c2a383'; ctx.fillRect(px+10,py+6,12,10);
+      ctx.fillStyle='#ffe0cf'; ctx.fillRect(px+6,py+18,22,10);
+      ctx.fillStyle='#9b5b3a'; ctx.fillRect(px+2,py-6,6,6); ctx.fillRect(px+w-8,py-6,6,6);
+      ctx.fillStyle='#222'; ctx.fillRect(px+10,py+10,3,3); ctx.fillRect(px+w-14,py+10,3,3);
+      ctx.fillStyle='#333'; ctx.fillRect(px+4,py+h-8,6,8); ctx.fillRect(px+w-10,py+h-8,6,8);
+      ctx.restore(); return;
+    }
+    ctx.save(); if(dir<0){ ctx.scale(-1,1); px=-px-w; }
+    ctx.drawImage(cow, 0,0, cow.width, cow.height, px-6, py-10, w+8, h+10);
+    ctx.restore();
+  }
+
+  // Start procedural music after first click/tap
+  startMusic();
+  </script>
+</body>
+</html>
